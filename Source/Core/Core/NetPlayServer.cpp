@@ -1406,6 +1406,9 @@ bool NetPlayServer::SetupNetSettings()
     else
     {
       device = Config::Get(Config::GetInfoForEXIDevice(slot));
+      // SD card images aren't synced between players, disable the adapter
+      if (device == ExpansionInterface::EXIDeviceType::SD)
+        device = ExpansionInterface::EXIDeviceType::None;
     }
     settings.exi_device[slot] = device;
   }

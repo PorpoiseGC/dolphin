@@ -114,6 +114,7 @@ bool CEXISD::IsPresent() const
 void CEXISD::DoState(PointerWrap& p)
 {
   p.Do(state);
+  p.Do(block_state);
   p.Do(command_position);
   p.DoArray(command_buffer);
   p.Do(response);
@@ -678,7 +679,8 @@ void CEXISD::WriteForBlockWrite(u8 byte)
     // Do nothing
     break;
   case BlockState::Token:
-    if (byte == START_MULTI_BLOCK)
+    // Single block writes start with START_BLOCK, multiple block writes with START_MULTI_BLOCK
+    if (byte == START_BLOCK || byte == START_MULTI_BLOCK)
     {
       block_position = 0;
       block_crc = 0;

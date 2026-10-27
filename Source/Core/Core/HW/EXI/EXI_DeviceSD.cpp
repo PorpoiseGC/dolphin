@@ -693,44 +693,42 @@ u8 CEXISD::ReadForBlockRead()
 
 void CEXISD::WriteForBlockRead(u8 byte)
 {
-  if (byte != 0xff)
+  // The host keeps the line high while receiving data, so anything else is the start of a command
+  if (command_position == 0 && (byte & 0b11000000) != 0b01000000)
   {
-    WARN_LOG_FMT(EXPANSIONINTERFACE, "Data written during block read: {:02x}, {}, {}", byte,
-                 u32(block_state), block_position);
+    if (byte != 0xff)
+    {
+      WARN_LOG_FMT(EXPANSIONINTERFACE, "Data written during block read: {:02x}, {}, {}", byte,
+                   u32(block_state), block_position);
+    }
+    return;
   }
-  // TODO: Read the whole command
-  // if (((byte & 0b11000000) == 0b01000000) &&
-  //     static_cast<Command>(byte & 0x3f) == Command::StopTransmission)
-  if (byte == 0x61)  // CRC for StopTransmission: 4c 00 00 00 00 61
+
+  command_buffer[command_position++] = byte;
+  if (command_position < command_buffer.size())
+    return;
+  command_position = 0;
+
+  const auto command = static_cast<Command>(command_buffer[0] & 0x3f);
+  if (command != Command::StopTransmission)
   {
-    INFO_LOG_FMT(EXPANSIONINTERFACE, "Assuming stop transmission");
-    // Can just be done; no block is currently being transmitted
-    if (block_state == BlockState::Token)
-    {
-      INFO_LOG_FMT(EXPANSIONINTERFACE, "In token state, marking as finished");
-      address = 0;
-      block_position = 0;
-      block_state = BlockState::Nothing;
-      state = State::ReadyForCommand;
-    }
-    // Finish transmitting the current block and then stop
-    else if (state == State::MultipleBlockRead)
-    {
-      INFO_LOG_FMT(EXPANSIONINTERFACE, "Changing from multi to single read to finish");
-      state = State::SingleBlockRead;
-    }
-    else
-    {
-      INFO_LOG_FMT(EXPANSIONINTERFACE, "Already single read; doing nothing");
-    }
-    // JANK (when the block read isn't fully over), but I think this will work right
-    response.push_back(0);  // R1 - for later
-    // Libogc expects a busy signal, even though the spec seems to imply that it's optional
-    // It also uses this one (the first one where it's not got the top bit set) as the response, I
-    // think.  But I'm not sure why it ignores the first byte.
-    response.push_back(0);
-    // Libogc then wants a 0xff byte, but we automatically give those.
+    WARN_LOG_FMT(EXPANSIONINTERFACE, "Ignoring SD command {:02x} during block read",
+                 static_cast<u8>(command));
+    return;
   }
+
+  // StopTransmission aborts the transfer immediately, even in the middle of a block.
+  // libogc2 does this, as it clocks a few bytes of the next block before stopping.
+  INFO_LOG_FMT(EXPANSIONINTERFACE, "Stopping block read at {:#x}, {}, {}", address,
+               u32(block_state), block_position);
+  address = 0;
+  block_position = 0;
+  block_state = BlockState::Nothing;
+  state = State::ReadyForCommand;
+  // R1b: libogc treats the first byte without its top bit set as R1 and then waits for the busy
+  // signal to end; the following 0xff bytes are given automatically.
+  response.push_back(0);  // R1
+  response.push_back(0);  // Busy
 }
 
 u8 CEXISD::ReadForBlockWrite()

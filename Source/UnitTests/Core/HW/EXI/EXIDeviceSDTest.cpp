@@ -28,7 +28,9 @@ constexpr size_t BLOCK_SIZE = 512;
 constexpr u8 CMD_GO_IDLE_STATE = 0;
 constexpr u8 CMD_SEND_INTERFACE_COND = 8;
 constexpr u8 CMD_SEND_CSD = 9;
+constexpr u8 CMD_STOP_TRANSMISSION = 12;
 constexpr u8 CMD_READ_SINGLE_BLOCK = 17;
+constexpr u8 CMD_READ_MULTIPLE_BLOCK = 18;
 constexpr u8 CMD_WRITE_SINGLE_BLOCK = 24;
 constexpr u8 CMD_WRITE_MULTIPLE_BLOCK = 25;
 constexpr u8 CMD_APP_CMD = 55;
@@ -301,4 +303,48 @@ TEST_F(EXIDeviceSDTest, CRCOnOffIsAccepted)
   EXPECT_EQ(Command(CMD_GO_IDLE_STATE, 0), 0x01);
   EXPECT_EQ(Command(CMD_CRC_ON_OFF, 1) & 0x04, 0);
   Initialize();
+}
+
+TEST_F(EXIDeviceSDTest, MultipleBlockReadStoppedBetweenBlocks)
+{
+  InsertCard(64 * MiB);
+  Initialize();
+  WriteBlocks(0, {TestPattern(5), TestPattern(6)});
+
+  // As done by libogc: read whole blocks, then stop
+  EXPECT_EQ(Command(CMD_READ_MULTIPLE_BLOCK, 0), 0x00);
+  for (u8 seed : {5, 6})
+  {
+    const auto expected = TestPattern(seed);
+    EXPECT_EQ(Read(), START_BLOCK);
+    EXPECT_EQ(Read(BLOCK_SIZE), std::vector<u8>(expected.begin(), expected.end()));
+    Read(2);  // CRC
+  }
+  SendCommand(CMD_STOP_TRANSMISSION, 0);
+  EXPECT_EQ(Read(), 0x00);  // R1
+  EXPECT_EQ(Read(), 0x00);  // Busy
+  EXPECT_EQ(Read(), 0xff);  // Ready
+
+  EXPECT_EQ(ReadBlock(BLOCK_SIZE), TestPattern(6));
+}
+
+TEST_F(EXIDeviceSDTest, MultipleBlockReadStoppedInsideBlock)
+{
+  InsertCard(64 * MiB);
+  Initialize();
+  WriteBlocks(0, {TestPattern(7), TestPattern(8)});
+
+  // As done by libogc2: the next block has already started when the stop command is sent
+  EXPECT_EQ(Command(CMD_READ_MULTIPLE_BLOCK, 0), 0x00);
+  EXPECT_EQ(Read(), START_BLOCK);
+  Read(BLOCK_SIZE + 2);
+  EXPECT_EQ(Read(), START_BLOCK);
+  Read(9);
+  SendCommand(CMD_STOP_TRANSMISSION, 0);
+  EXPECT_EQ(Read(), 0x00);  // R1
+  EXPECT_EQ(Read(), 0x00);  // Busy
+  EXPECT_EQ(Read(), 0xff);  // Ready
+
+  // The card must accept commands again right away
+  EXPECT_EQ(ReadBlock(0), TestPattern(7));
 }

@@ -459,6 +459,12 @@ void CEXISD::HandleAppCommand(AppCommand app_command, u32 argument)
     response.push_back(crc16);
     break;
   }
+  case AppCommand::SetWriteBlockEraseCount:
+    // Sent by libogc before every multiple block write. Pre-erasing is only an optimization and
+    // doesn't affect the written data, so the block count can be ignored.
+    INFO_LOG_FMT(EXPANSIONINTERFACE, "Set write block erase count to {}", argument);
+    response.push_back(0);  // R1
+    break;
   case AppCommand::SDSendOpCond:
   {
     // Used by Pokémon Channel for all cards, and libogc for SDHC cards

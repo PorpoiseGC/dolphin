@@ -30,12 +30,16 @@ constexpr u8 CMD_SEND_INTERFACE_COND = 8;
 constexpr u8 CMD_SEND_CSD = 9;
 constexpr u8 CMD_READ_SINGLE_BLOCK = 17;
 constexpr u8 CMD_WRITE_SINGLE_BLOCK = 24;
+constexpr u8 CMD_WRITE_MULTIPLE_BLOCK = 25;
 constexpr u8 CMD_APP_CMD = 55;
 constexpr u8 CMD_READ_OCR = 58;
+constexpr u8 ACMD_SET_WR_BLK_ERASE_COUNT = 23;
 constexpr u8 ACMD_SD_SEND_OP_COND = 41;
 
 constexpr u32 HCS = 1 << 30;
 constexpr u8 START_BLOCK = 0xfe;
+constexpr u8 START_MULTI_BLOCK = 0xfc;
+constexpr u8 STOP_TRAN = 0xfd;
 constexpr u8 DATA_RESPONSE_ACCEPTED = 0x05;
 }  // namespace
 
@@ -131,16 +135,32 @@ protected:
     return csd;
   }
 
-  void WriteBlock(u32 argument, const std::array<u8, BLOCK_SIZE>& data)
+  void WriteDataBlock(u8 token, const std::array<u8, BLOCK_SIZE>& data)
   {
-    EXPECT_EQ(Command(CMD_WRITE_SINGLE_BLOCK, argument), 0x00);
-    Write(START_BLOCK);
+    Write(token);
     for (u8 byte : data)
       Write(byte);
     const u16 crc = Common::HashCrc16(data);
     Write(static_cast<u8>(crc >> 8));
     Write(static_cast<u8>(crc));
     EXPECT_EQ(Read() & 0x1f, DATA_RESPONSE_ACCEPTED);
+  }
+
+  void WriteBlock(u32 argument, const std::array<u8, BLOCK_SIZE>& data)
+  {
+    EXPECT_EQ(Command(CMD_WRITE_SINGLE_BLOCK, argument), 0x00);
+    WriteDataBlock(START_BLOCK, data);
+  }
+
+  // Multiple block write as done by libogc: ACMD23, CMD25, data blocks, stop token
+  void WriteBlocks(u32 argument, const std::vector<std::array<u8, BLOCK_SIZE>>& blocks)
+  {
+    EXPECT_EQ(AppCommand(ACMD_SET_WR_BLK_ERASE_COUNT, static_cast<u32>(blocks.size())), 0x00);
+    EXPECT_EQ(Command(CMD_WRITE_MULTIPLE_BLOCK, argument), 0x00);
+    for (const auto& data : blocks)
+      WriteDataBlock(START_MULTI_BLOCK, data);
+    Write(STOP_TRAN);
+    EXPECT_EQ(Read(), 0xff);  // Not busy
   }
 
   std::array<u8, BLOCK_SIZE> ReadBlock(u32 argument)
@@ -257,4 +277,17 @@ TEST_F(EXIDeviceSDTest, SDHCUsesBlockAddressesBeyond4GiB)
 
   EXPECT_EQ(ReadBlock(sector), data);
   EXPECT_EQ(ReadImage(offset), data);
+}
+
+TEST_F(EXIDeviceSDTest, MultipleBlockWrite)
+{
+  InsertCard(64 * MiB);
+  Initialize();
+
+  constexpr u32 sector = 8;
+  const std::vector<std::array<u8, BLOCK_SIZE>> blocks = {TestPattern(3), TestPattern(4)};
+  WriteBlocks(sector * BLOCK_SIZE, blocks);
+
+  EXPECT_EQ(ReadBlock(sector * BLOCK_SIZE), blocks[0]);
+  EXPECT_EQ(ReadBlock((sector + 1) * BLOCK_SIZE), blocks[1]);
 }

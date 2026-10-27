@@ -29,7 +29,8 @@ public:
   void ImmWrite(u32 data, u32 size) override;
   u32 ImmRead(u32 size) override;
   void ImmReadWrite(u32& data, u32 size) override;
-  // TODO: DMA
+  void DMAWrite(u32 ram_address, u32 size) override;
+  void DMARead(u32 ram_address, u32 size) override;
   void SetCS(u32 cs, bool was_selected, bool is_selected) override;
 
   bool IsPresent() const override;

@@ -16,6 +16,8 @@
 #include "Common/Logging/Log.h"
 
 #include "Core/Config/MainSettings.h"
+#include "Core/HW/Memmap.h"
+#include "Core/System.h"
 
 namespace ExpansionInterface
 {
@@ -83,6 +85,20 @@ void CEXISD::ImmReadWrite(u32& data, u32 size)
 {
   ImmWrite(data, size);
   data = ImmRead(size);
+}
+
+void CEXISD::DMAWrite(u32 ram_address, u32 size)
+{
+  auto& memory = m_system.GetMemory();
+  while (size--)
+    WriteByte(memory.Read_U8(ram_address++));
+}
+
+void CEXISD::DMARead(u32 ram_address, u32 size)
+{
+  auto& memory = m_system.GetMemory();
+  while (size--)
+    memory.Write_U8(ReadByte(), ram_address++);
 }
 
 void CEXISD::SetCS(u32 cs, bool was_selected, bool is_selected)

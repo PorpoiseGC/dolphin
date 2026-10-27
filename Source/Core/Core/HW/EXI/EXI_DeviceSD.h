@@ -170,6 +170,8 @@ private:
   static constexpr u8 DATA_ERROR_OUT_OF_RANGE = 0x08;
 
   static constexpr size_t BLOCK_SIZE = 512;
+  // Larger images are presented as SDHC cards
+  static constexpr u64 SDSC_MAX_SIZE = u64{2} << 30;
 
   enum class State
   {
@@ -196,6 +198,11 @@ private:
   void HandleCommand(Command command, u32 argument);
   void HandleAppCommand(AppCommand app_command, u32 argument);
   u8 ReadByte();
+
+  u8 InitializationResponse(bool host_capacity_support) const;
+  u64 ArgumentToAddress(u32 argument) const;
+  std::array<u8, 16> GetCSDv2() const;
+  void PushDataBlockResponse(const std::array<u8, 16>& data);
 
   u8 ReadForBlockRead();
   void WriteForBlockRead(u8 byte);
@@ -226,6 +233,7 @@ private:
   };
 
   File::IOFile m_card;
+  bool m_sdhc = false;
 
   // STATE_TO_SAVE
   State state = State::ReadyForCommand;

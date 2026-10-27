@@ -3,6 +3,7 @@
 
 #include "Core/HW/EXI/EXI_DeviceSD.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <string>
 
@@ -56,6 +57,12 @@ CEXISD::CEXISD(Core::System& system, int channel_num) : IEXIDevice(system)
                     "Could not open SD Card image or create a new one, are you running "
                     "from a read-only directory?");
     }
+  }
+
+  if (m_card)
+  {
+    m_sdhc = m_card.GetSize() > SDSC_MAX_SIZE;
+    INFO_LOG_FMT(EXPANSIONINTERFACE, "SD card type: {}", m_sdhc ? "SDHC" : "SDSC");
   }
 }
 
@@ -226,7 +233,7 @@ void CEXISD::HandleCommand(Command command, u32 argument)
     // Used by libogc for non-SDHC cards
     bool hcs = argument & (1 << 30);  // Host Capacity Support (for SDHC/SDXC cards)
     INFO_LOG_FMT(EXPANSIONINTERFACE, "SD Host Capacity Support: {}", hcs);
-    response.push_back(0);  // R1 - not idle
+    response.push_back(InitializationResponse(hcs));
     break;
   }
   case Command::SendInterfaceCond:
@@ -243,6 +250,12 @@ void CEXISD::HandleCommand(Command command, u32 argument)
   }
   case Command::SendCSD:
   {
+    if (m_sdhc)
+    {
+      PushDataBlockResponse(GetCSDv2());
+      break;
+    }
+
     u64 size = m_card.GetSize();
 
     // 2048 bytes/sector
@@ -387,27 +400,29 @@ void CEXISD::HandleCommand(Command command, u32 argument)
   case Command::ReadSingleBlock:
     state = State::SingleBlockRead;
     block_state = BlockState::Response;
-    address = argument;
+    address = ArgumentToAddress(argument);
     break;
   case Command::ReadMultipleBlock:
     state = State::MultipleBlockRead;
     block_state = BlockState::Response;
-    address = argument;
+    address = ArgumentToAddress(argument);
     break;
   case Command::WriteSingleBlock:
     state = State::SingleBlockWrite;
     block_state = BlockState::Response;
-    address = argument;
+    address = ArgumentToAddress(argument);
     break;
   case Command::WriteMultipleBlock:
     state = State::MultipleBlockWrite;
     block_state = BlockState::Response;
-    address = argument;
+    address = ArgumentToAddress(argument);
     break;
   case Command::ReadOCR:
   {
     response.push_back(0);  // R1
     u32 ocr = OCR_DEFAULT.m_hex;
+    if (m_sdhc)
+      ocr |= static_cast<u32>(OCR::CardCapacityStatus);
     response.push_back(ocr >> 24);
     response.push_back(ocr >> 16);
     response.push_back(ocr >> 8);
@@ -449,7 +464,7 @@ void CEXISD::HandleAppCommand(AppCommand app_command, u32 argument)
     // Used by Pokémon Channel for all cards, and libogc for SDHC cards
     bool hcs = argument & (1 << 30);  // Host Capacity Support (for SDHC/SDXC cards)
     INFO_LOG_FMT(EXPANSIONINTERFACE, "SD Host Capacity Support: {}", hcs);
-    response.push_back(0);  // R1 - not idle
+    response.push_back(InitializationResponse(hcs));
     break;
   }
   case AppCommand::AppCmd:
@@ -466,6 +481,103 @@ void CEXISD::HandleAppCommand(AppCommand app_command, u32 argument)
                  static_cast<u8>(app_command), argument);
     response.push_back(static_cast<u8>(R1::IllegalCommand));
   }
+}
+
+u8 CEXISD::InitializationResponse(bool host_capacity_support) const
+{
+  // An SDHC card never leaves the idle state for a host that does not support high capacity
+  if (m_sdhc && !host_capacity_support)
+  {
+    WARN_LOG_FMT(EXPANSIONINTERFACE, "SDHC card used by a host without high capacity support");
+    return static_cast<u8>(R1::InIdleState);
+  }
+  return 0;  // R1 - not idle
+}
+
+u64 CEXISD::ArgumentToAddress(u32 argument) const
+{
+  // SDSC cards are byte addressed, SDHC cards are block addressed
+  return m_sdhc ? u64{argument} * BLOCK_SIZE : argument;
+}
+
+std::array<u8, 16> CEXISD::GetCSDv2() const
+{
+  // CSD version 2.0 (§ 5.3.3); the card size is (C_SIZE + 1) * 512 KiB
+  constexpr u64 SIZE_UNIT = 512 * 1024;
+  const u64 size = m_card.GetSize();
+  if (size % SIZE_UNIT != 0)
+    WARN_LOG_FMT(EXPANSIONINTERFACE, "SD Card size is not a multiple of 512 KiB");
+  const u32 c_size = static_cast<u32>(std::min<u64>(size / SIZE_UNIT - 1, 0x3fffff));
+  INFO_LOG_FMT(EXPANSIONINTERFACE, "SDHC C_SIZE = {}", c_size);
+
+  // 0b01           CSD_STRUCTURE (version 2.0)
+  // 0b000000       reserved
+  // 0b00001110     TAAC (fixed, 1 ms)
+  // 0b00000000     NSAC (fixed)
+  // 0b00110010     TRAN_SPEED (2.5 * 10 Mbit/s)
+
+  // 0b010110110101 CCC
+  // 0b1001         READ_BL_LEN (fixed, 512 bytes)
+  // 0b0            READ_BL_PARTIAL (fixed)
+  // 0b0            WRITE_BLK_MISALIGN (fixed)
+  // 0b0            READ_BLK_MISALIGN (fixed)
+  // 0b0            DSR_IMP (no driver stage register implemented)
+  // 0b000000       reserved
+  // 0b????...      C_SIZE (22 bits)
+
+  // 0b0            reserved
+  // 0b1            ERASE_BLK_EN (fixed)
+  // 0b1111111      SECTOR_SIZE (fixed, 64 KiB)
+  // 0b0000000      WP_GRP_SIZE (fixed)
+
+  // 0b0            WP_GRP_ENABLE (fixed)
+  // 0b00           reserved
+  // 0b010          R2W_FACTOR (fixed)
+  // 0b1001         WRITE_BL_LEN (fixed, 512 bytes)
+  // 0b0            WRITE_BL_PARTIAL (fixed)
+  // 0b00000        reserved
+  // 0b0            FILE_FORMAT_GRP (fixed)
+  // 0b1            COPY (contents are copied)
+  // 0b0            PERM_WRITE_PROTECT (not permanently write protected)
+  // 0b0            TMP_WRITE_PROTECT (not temporarily write protected)
+  // 0b00           FILE_FORMAT (fixed)
+  // 0b00           reserved
+  // 0b???????      CRC
+  // 0b1            reserved
+  std::array<u8, 16> csd = {
+      0x40,
+      0x0e,
+      0x00,
+      0x32,
+      0x5b,
+      0x59,
+      0x00,
+      static_cast<u8>(c_size >> 16),
+      static_cast<u8>(c_size >> 8),
+      static_cast<u8>(c_size),
+      0x7f,
+      0x80,
+      0x0a,
+      0x40,
+      0x40,
+      0x00,
+  };
+  csd[15] = (Common::HashCrc7(csd.data(), 15) << 1) | 1;
+  return csd;
+}
+
+void CEXISD::PushDataBlockResponse(const std::array<u8, 16>& data)
+{
+  // R1
+  response.push_back(0);
+  // Data ready token
+  response.push_back(START_BLOCK);
+  for (auto byte : data)
+    response.push_back(byte);
+
+  u16 crc16 = Common::HashCrc16(data);
+  response.push_back(crc16 >> 8);
+  response.push_back(crc16);
 }
 
 u8 CEXISD::ReadByte()

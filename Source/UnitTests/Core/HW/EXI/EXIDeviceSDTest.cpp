@@ -33,6 +33,7 @@ constexpr u8 CMD_WRITE_SINGLE_BLOCK = 24;
 constexpr u8 CMD_WRITE_MULTIPLE_BLOCK = 25;
 constexpr u8 CMD_APP_CMD = 55;
 constexpr u8 CMD_READ_OCR = 58;
+constexpr u8 CMD_CRC_ON_OFF = 59;
 constexpr u8 ACMD_SET_WR_BLK_ERASE_COUNT = 23;
 constexpr u8 ACMD_SD_SEND_OP_COND = 41;
 
@@ -290,4 +291,14 @@ TEST_F(EXIDeviceSDTest, MultipleBlockWrite)
 
   EXPECT_EQ(ReadBlock(sector * BLOCK_SIZE), blocks[0]);
   EXPECT_EQ(ReadBlock((sector + 1) * BLOCK_SIZE), blocks[1]);
+}
+
+TEST_F(EXIDeviceSDTest, CRCOnOffIsAccepted)
+{
+  InsertCard(64 * MiB);
+
+  // libogc2 enables CRCs right after the reset and treats an illegal command error as fatal
+  EXPECT_EQ(Command(CMD_GO_IDLE_STATE, 0), 0x01);
+  EXPECT_EQ(Command(CMD_CRC_ON_OFF, 1) & 0x04, 0);
+  Initialize();
 }

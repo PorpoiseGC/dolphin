@@ -417,6 +417,12 @@ void CEXISD::HandleCommand(Command command, u32 argument)
     block_state = BlockState::Response;
     address = ArgumentToAddress(argument);
     break;
+  case Command::CRCOnOff:
+    // Sent by libogc2 right after GoIdleState. CRCs are always generated and incoming data CRCs
+    // are always checked, so there is nothing to change.
+    INFO_LOG_FMT(EXPANSIONINTERFACE, "SD CRC option set to {}", argument & 1);
+    response.push_back(0);  // R1
+    break;
   case Command::ReadOCR:
   {
     response.push_back(0);  // R1

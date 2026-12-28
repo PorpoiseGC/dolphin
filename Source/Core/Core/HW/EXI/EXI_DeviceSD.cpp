@@ -182,8 +182,7 @@ void CEXISD::WriteByte(u8 byte)
         {
           Command command = static_cast<Command>(command_buffer[0] & 0x3f);
 
-          if (byte != 0xff || command == Command::GoIdleState ||
-              command == Command::SendInterfaceCond)
+          if (command == Command::GoIdleState || command == Command::SendInterfaceCond)
           {
             WARN_LOG_FMT(EXPANSIONINTERFACE,
                          "EXI SD command invalid, incorrect CRC7: got {:02x}, should be {:02x}",
@@ -193,9 +192,10 @@ void CEXISD::WriteByte(u8 byte)
           }
           else
           {
-            WARN_LOG_FMT(EXPANSIONINTERFACE,
-                         "EXI SD command invalid, incorrect CRC7: got {:02x}, should be {:02x}"
-                         "; ignoring because Datel doesn't include a CRC",
+            // Petit FatFs, which Swiss uses in its loader stub, sends 0x01 here.
+            INFO_LOG_FMT(EXPANSIONINTERFACE,
+                         "EXI SD command has incorrect CRC7: got {:02x}, should be {:02x}"
+                         "; ignoring because CRCs are off by default in SPI mode",
                          byte, hash);
           }
         }

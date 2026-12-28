@@ -113,7 +113,14 @@ void CEXIChannel::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
                    {
                      IEXIDevice* device = GetDevice(m_status.CHIP_SELECT);
                      if (device == nullptr)
+                     {
+                       // The clock runs even when no device is selected, and the transfer still ends.
+                       // SD card drivers rely on this for the clocks a card needs before its first
+                       // command.
+                       m_control.TSTART = 0;
+                       SendTransferComplete();
                        return;
+                     }
 
                      if (m_control.DMA == 0)
                      {

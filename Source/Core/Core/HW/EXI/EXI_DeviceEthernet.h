@@ -297,6 +297,8 @@ private:
   bool RecvMACFilter();
   bool RecvHandlePacket();
 
+  // Guards the interrupt flags and receive pointers, which the CPU and network threads both change.
+  std::mutex m_state_mutex;
   std::unique_ptr<u8[]> mBbaMem;
   std::unique_ptr<u8[]> tx_fifo;
 

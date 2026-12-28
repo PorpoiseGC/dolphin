@@ -184,6 +184,7 @@ void CEXIETHERNET::ImmWrite(u32 data, u32 size)
 
   if (transfer.region == transfer.EXI)
   {
+    std::unique_lock lock{m_state_mutex};
     switch (transfer.address)
     {
     case INTERRUPT:
@@ -204,6 +205,7 @@ void CEXIETHERNET::ImmWrite(u32 data, u32 size)
       exi_status.interrupt_mask = data;
       break;
     }
+    lock.unlock();
     m_system.GetExpansionInterface().UpdateInterrupts();
   }
   else
@@ -447,6 +449,14 @@ void CEXIETHERNET::MXCommandHandler(u32 data, u32 size)
     return;
 
   case BBA_IR:
+    if (size == 1)
+    {
+      // Writing a one clears that flag only. Others may have been raised since software last looked.
+      std::lock_guard lock{m_state_mutex};
+      mBbaMem[BBA_IR] &= ~data;
+      transfer.address += size;
+      return;
+    }
     data &= (data & 0xff) ^ 0xff;
     break;
 
@@ -500,6 +510,7 @@ void CEXIETHERNET::SendFromPacketBuffer()
 
 void CEXIETHERNET::SendComplete()
 {
+  std::lock_guard lock{m_state_mutex};
   mBbaMem[BBA_NCRA] &= ~(NCRA_ST0 | NCRA_ST1);
   *(u16*)&mBbaMem[BBA_TXFIFOCNT] = 0;
 
@@ -581,6 +592,8 @@ bool CEXIETHERNET::RecvHandlePacket()
 
   if (!RecvMACFilter())
     return true;
+
+  std::lock_guard lock{m_state_mutex};
 
   const std::span<const u8> recv_buffer{mRecvBuffer.get(), mRecvBufferLength};
 

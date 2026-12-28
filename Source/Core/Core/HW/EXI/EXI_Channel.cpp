@@ -128,7 +128,10 @@ void CEXIChannel::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
                        switch (m_control.RW)
                        {
                        case EXI_READ:
-                         m_imm_data = device->ImmRead(m_control.TLEN + 1);
+                         if (device->m_device_type == EXIDeviceType::SD)
+                           device->ImmReadWrite(m_imm_data, m_control.TLEN + 1);
+                         else
+                           m_imm_data = device->ImmRead(m_control.TLEN + 1);
                          break;
                        case EXI_WRITE:
                          device->ImmWrite(m_imm_data, m_control.TLEN + 1);

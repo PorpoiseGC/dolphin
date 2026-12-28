@@ -90,8 +90,15 @@ u32 CEXISD::ImmRead(u32 size)
 
 void CEXISD::ImmReadWrite(u32& data, u32 size)
 {
-  ImmWrite(data, size);
-  data = ImmRead(size);
+  // Both directions share a clock, so the byte that ends a command cannot carry its response yet.
+  u32 res = 0;
+  for (u32 i = 0; i < size; i++)
+  {
+    const u32 shift = 24 - i * 8;
+    res |= u32{ReadByte()} << shift;
+    WriteByte(static_cast<u8>(data >> shift));
+  }
+  data = res;
 }
 
 void CEXISD::DMAWrite(u32 ram_address, u32 size)

@@ -1,3 +1,7 @@
+> **This is not official Dolphin.** It is the version that [gcdev](https://github.com/PorpoiseGC/gcdev) uses to test GameCube programs without a window. It starts from [Dolphin Depot's fork](https://github.com/DolphinDepot/dolphin), which adds SD cards for the GameCube, and has [five fixes](https://github.com/PorpoiseGC/dolphin/compare/sd-gecko...gcdev) for programs that use cards and networks. Part of one comes from official Dolphin, and its commit names the authors.
+>
+> To play games, get [Dolphin from its own site](https://dolphin-emu.org). If something is wrong with this version, please [tell us](https://github.com/PorpoiseGC/gcdev/issues), not the Dolphin team or Dolphin Depot. You do not need to download this yourself: `gcdev setup-dolphin` gets and builds it.
+
 # Dolphin - A GameCube and Wii Emulator
 
 [Homepage](https://dolphin-emu.org/) | [Project Site](https://github.com/dolphin-emu/dolphin) | [Buildbot](https://dolphin.ci/) | [Forums](https://forums.dolphin-emu.org/) | [Wiki](https://wiki.dolphin-emu.org/) | [GitHub Wiki](https://github.com/dolphin-emu/dolphin/wiki) | [Issue Tracker](https://bugs.dolphin-emu.org/projects/emulator/issues) | [Coding Style](https://github.com/dolphin-emu/dolphin/blob/master/Contributing.md) | [Transifex Page](https://app.transifex.com/dolphinemu/dolphin-emu/dashboard/) | [Analytics](https://mon.dolphin-emu.org/)

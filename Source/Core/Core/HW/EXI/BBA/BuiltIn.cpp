@@ -3,6 +3,7 @@
 
 #include "Core/HW/EXI/BBA/BuiltIn.h"
 
+#include <algorithm>
 #include <bit>
 #include <optional>
 #include "SFML/Network/IpAddress.hpp"
@@ -274,6 +275,10 @@ CEXIETHERNET::BuiltInBBAInterface::TryGetDataFromSocket(StackRef* ref)
   }
 
   case IPPROTO_TCP:
+    // Our FIN was already queued, all that's left is to wait for the software to close its side.
+    if (ref->remote_closed)
+      return std::nullopt;
+
     switch (ref->tcp_socket.Connected(ref))
     {
     case BbaTcpSocket::ConnectingState::Error:
@@ -330,9 +335,21 @@ CEXIETHERNET::BuiltInBBAInterface::TryGetDataFromSocket(StackRef* ref)
     {
       if (st == sf::Socket::Status::Disconnected || st == sf::Socket::Status::Error)
       {
-        ref->ip = 0;
+        // Closing before everything was acknowledged would lose the end of the stream.
+        if (std::ranges::any_of(ref->tcp_buffers, &TcpBuffer::used))
+          break;
+
+        // Close gracefully. A RST would make the software discard data that it received but hasn't read yet. The FIN goes through tcp_buffers so it's resent until acknowledged, and the slot is released by HandleTCPFrame once the software closes its side.
+        const Common::TCPPacket fin(ref->bba_mac, ref->my_mac, ref->from, ref->to, ref->seq_num,
+                                    ref->ack_num, TCP_FLAG_FIN | TCP_FLAG_ACK);
+        ref->tcp_buffers[0].data = fin.Build();
+        ref->tcp_buffers[0].seq_id = ref->seq_num;
+        ref->tcp_buffers[0].tick = GetTickCountStd();
+        ref->tcp_buffers[0].used = true;
+        ref->seq_num++;
+        ref->remote_closed = true;
         ref->tcp_socket.disconnect();
-        return BuildFINFrame(ref);
+        return ref->tcp_buffers[0].data;
       }
     }
     break;
@@ -395,6 +412,7 @@ void CEXIETHERNET::BuiltInBBAInterface::HandleTCPFrame(const Common::TCPPacket& 
     ref->my_mac = ResolveAddress(destination_ip);
     ref->tcp_socket.setBlocking(false);
     ref->ready = false;
+    ref->remote_closed = false;
     ref->ip = std::bit_cast<u32>(ip_header.destination_addr);
 
     sf::IpAddress target = sf::IpAddress(ntohl(destination_ip));

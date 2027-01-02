@@ -83,6 +83,7 @@ struct StackRef
   u64 delay;
   std::array<TcpBuffer, MAX_TCP_BUFFER> tcp_buffers;
   bool ready;
+  bool remote_closed = false;
   sockaddr_in from;
   sockaddr_in to;
   Common::MACAddress bba_mac{};

@@ -416,6 +416,9 @@ void CEXIETHERNET::BuiltInBBAInterface::HandleTCPFrame(const Common::TCPPacket& 
     ref->ip = std::bit_cast<u32>(ip_header.destination_addr);
 
     sf::IpAddress target = sf::IpAddress(ntohl(destination_ip));
+    // The software can't address the computer running Dolphin directly, as it shares its IP address. Like other emulators, use 10.0.2.2 for that.
+    if (target == sf::IpAddress(10, 0, 2, 2))
+      target = sf::IpAddress::LocalHost;
     ref->tcp_socket.Connect(target, ntohs(tcp_header.destination_port), m_current_ip);
   }
   else

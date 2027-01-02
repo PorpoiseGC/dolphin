@@ -597,6 +597,7 @@ void CEXIETHERNET::BuiltInBBAInterface::HandleUPnPClient()
   ref->my_mac = ResolveAddress(ref->from.sin_addr.s_addr);
   ref->tcp_socket.setBlocking(false);
   ref->ready = false;
+  ref->remote_closed = false;
 
   Common::TCPPacket result(ref->bba_mac, ref->my_mac, ref->from, ref->to, ref->seq_num,
                            ref->ack_num, TCP_FLAG_SIN);
